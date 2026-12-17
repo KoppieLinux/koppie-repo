@@ -1,0 +1,12 @@
+pkgbase = calamares-config-koppie
+	pkgdesc = Calamares branding + offline GRUB config for Koppie Linux
+	pkgver = 1.0.0
+	pkgrel = 4
+	url = https://github.com/KoppieLinux/koppie-repo
+	arch = any
+	license = GPL-3.0-or-later
+	depends = calamares
+	source = calamares-config-koppie-1.0.0.tar.gz
+	sha256sums = 2b10d21ce192ce14342b5c344188a09993146419776b60bb66621b1707c0b8f7
+
+pkgname = calamares-config-koppie

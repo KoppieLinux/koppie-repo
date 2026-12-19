@@ -2,3 +2,7 @@
 rootfs.tar.gz
 pkgs/
 out/
+
+# backup & artefak repo-add
+*.old
+*.bak

@@ -1,7 +1,7 @@
 # Maintainer: Raihan <KoppieLinux>
 pkgname=calamares-config-koppie
 pkgver=1.0.0
-pkgrel=5
+pkgrel=7
 pkgdesc="Calamares branding + offline GRUB config for Koppie Linux"
 arch=('any')
 url="https://github.com/KoppieLinux/koppie-repo"
@@ -10,9 +10,23 @@ depends=('calamares')
 # Sumber ditaruh SEBELAMA PKGBUILD (folder yang sama), tanpa URL ->
 # makepkg pakai file lokal, build bisa offline.
 source=("$pkgname-$pkgver.tar.gz")
-sha256sums=('652faa55cd4d7238ea55b98466ad12fbdbfb62df4600c111e5ece6f3112acda2')
+sha256sums=('c32467128af0178a31bc383123ef24a5e72938b3b443b0f9f24e6e88e23506f5')
 
-# Changelog pkgrel 5:
+# Changelog pkgrel 7:
+#   - shellprocess.conf: SEMUA command cleanup (4 baris terakhir) dikasih prefix "-"
+#     (mekanisme resmi Calamares, ibarat tanda minus di make: return value diabaikan,
+#     kegagalan TIDAK membatalkan install).
+#     AKAR MASALAH: hook koppie-remove-live-artifacts.hook udah ngapus
+#     koppie-live-user.service duluan pas modul packages nge-remove calamares ->
+#     `systemctl disable` SELALU exit 1 -> shellprocess gagal -> modul removeuser
+#     gak pernah jalan -> user "live" TETAP ADA di sistem hasil install +
+#     SDDM masih autologin live (sed baris User=live juga gak jalan).
+#     Bukti di log: "Command systemctl disable ... finished with exit code 1".
+#
+# Changelog pkgrel 6:
+#   - shellprocess.conf: `systemctl disable koppie-live-user.service` dibuat non-fatal
+#     (unit cuma ada di live ISO, tidak di sistem hasil install; calamares try_remove
+#     jadi error hanya tercatat log, proses install tetep lancar).
 #   - branding.desc: buang versi palsu "1.0" (Koppie itu rolling release,
 #     gak punya angka versi). version/shortVersion -> "rolling",
 #     versionedName -> "Koppie Linux", shortVersionedName -> "Koppie".

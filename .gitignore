@@ -6,3 +6,7 @@ out/
 # backup & artefak repo-add
 *.old
 *.bak
+
+# jangan pernah commit artefak build di root repo
+/SRCINFO
+/calamares-config-koppie-*.tar.gz

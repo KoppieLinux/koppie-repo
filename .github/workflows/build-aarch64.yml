@@ -167,7 +167,27 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          sudo cp "$ROOT"/home/builder/pkgs/*/*.pkg.tar.* out/
+
+          # JANGAN expand glob sebagai user runner: /home/builder ber-mode 700
+          # (useradd -m default), jadi runner kena "Permission denied" waktu
+          # bash mau expand `*` -> glob gagal -> string literal dikirim ke cp
+          #     cp: cannot stat '/archroot/home/builder/pkgs/*/*.pkg.tar.*'
+          # Run 50745065566 gagal persis di sini PADAHAL build-nya sukses
+          # (calamares 3.4.2-2 + yay 13.1.0-1 keduanya "Finished making").
+          # Jalankan find sebagai root supaya bisa menembus home 700.
+          # -maxdepth 2: pkgs/<nama>/file.pkg.tar.zst
+          # -name '*.pkg.tar.*' , kecuali '-debug' (repo x86_64 juga tidak
+          # punya paket debug, dan tidak ada yang menginstallnya)
+          sudo find "$ROOT/home/builder/pkgs" -maxdepth 2 -type f \
+              -name '*.pkg.tar.*' ! -name '*-debug-*' \
+              -exec cp -t out/ {} +
+
+          if ! ls out/*.pkg.tar.* >/dev/null 2>&1; then
+            echo "::error::Tidak ada paket hasil build di $ROOT/home/builder/pkgs"
+            sudo find "$ROOT/home/builder/pkgs" -maxdepth 3 -ls || true
+            exit 1
+          fi
+
           sudo chown "$(id -u):$(id -g)" out/*
           ls -lh out/
 

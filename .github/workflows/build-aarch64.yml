@@ -94,10 +94,11 @@ jobs:
           sudo chroot "$ROOT" pacman-key --init
           sudo chroot "$ROOT" pacman-key --populate archlinux
 
-          # TANPA -Syu: bootstrap (2026-12-15) cukup baru, dan full upgrade
-          # menarik 53 paket / +1343 MB — pemborosan space & waktu di runner.
-          # --needed + --noconfirm cukup buat toolchain build-nya.
-          sudo chroot "$ROOT" pacman -S --needed --noconfirm \
+          # -Sy (bukan -Syu): -y WAJIB supaya database forge/core/extra diunduh
+          # dulu, tanpa itu "target not found: base-devel". Tapi TANPA -u —
+          # full upgrade menarik 53 paket / +1343 MB yang tidak kita butuhkan.
+          # --needed: lewati paket yang sudah terpasang di bootstrap.
+          sudo chroot "$ROOT" pacman -Sy --needed --noconfirm \
             base-devel git sudo pacman-contrib
 
           # Buang cache unduhan: 472 MB yang tidak dipakai lagi, dan menjaga

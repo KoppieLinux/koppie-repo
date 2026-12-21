@@ -2,8 +2,15 @@ name: Build aarch64 packages
 
 # Setara "Koji"/"buildds"-nya Fedora-Ubuntu, versi mini:
 # build package yang butuh arsitektur aarch64 (calamares, yay) di runner arm64
-# native, di dalam chroot Arch Linux ARM — lingkungan build = rootfs target,
+# native, di dalam chroot **Arch Linux Ports** — lingkungan build = rootfs target,
 # jadi dijamin kompatibel. Hasilnya dimasukkan ke aarch64/ dan index-nya diregen.
+#
+# Kenapa Arch Linux Ports (arch-linux-repo.drzee.net), BUKAN Arch Linux ARM:
+#   - Paket Ports dibangun ulang dari PKGBUILD upstream Arch, jadi versi & perilaku
+#     identik dengan x86_64. ALARM memakai fork sendiri dengan patch khusus ARM.
+#   - Bootstrap-nya sudah bawa [forge]/[core]/[extra] nunjuk drzee + keyring
+#     `archlinux`, jadi pacman.conf di dalam chroot TIDAK perlu diubah.
+#   - Catatan: ARMv8.2+ only, UEFI only.
 
 on:
   workflow_dispatch:
@@ -21,9 +28,14 @@ concurrency:
   group: build-aarch64-packages
   cancel-in-progress: false
 
+env:
+  BOOTSTRAP_URL: "https://arch-linux-repo.drzee.net/arch/tarballs/os/aarch64/archlinux-bootstrap-latest-aarch64.tar.zst"
+  # Chroot root. Bootstrap ber-prefix "root.aarch64/", di-strip saat ekstrak.
+  ROOT: /archroot
+
 jobs:
   build:
-    name: Build di chroot ALARM (native arm64)
+    name: Build di chroot Arch Linux Ports (native arm64)
     runs-on: ubuntu-24.04-arm   # arm64, 4 CPU / 16 GB — gratis & unlimited utk repo public
     timeout-minutes: 180
 
@@ -34,49 +46,54 @@ jobs:
       - name: Siapkan bsdtar
         run: |
           set -euo pipefail
-          # bsdtar dipakai biar xattr (file capability) rootfs ikut ter-eksak;
-          # GNU tar tidak mem-preserve-nya secara default.
+          # bsdtar dipakai biar xattr (file capability) rootfs ikut ter-eksak, dan
+          # dia baca .tar.zst tanpa binary zstd terpisah. GNU tar tidak
+          # mem-preserve xattr secara default.
           if ! command -v bsdtar >/dev/null 2>&1; then
             sudo apt-get update -qq
             sudo apt-get install -y -qq libarchive-tools
           fi
           bsdtar --version | head -1
 
-      - name: Unduh rootfs Arch Linux ARM
+      - name: Unduh bootstrap Arch Linux Ports (aarch64)
         run: |
           set -euo pipefail
-          wget -q -c "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz" \
-            -O rootfs.tar.gz
-          ls -lh rootfs.tar.gz
+          wget -q -c "$BOOTSTRAP_URL" -O bootstrap.tar.zst
+          ls -lh bootstrap.tar.zst
 
-      - name: Siapkan chroot ALARM
+      - name: Siapkan chroot Arch Linux Ports
         run: |
           set -euo pipefail
-          sudo mkdir -p /alarm
-          sudo bsdtar -xpf rootfs.tar.gz -C /alarm
+          sudo mkdir -p "$ROOT"
+          # --strip-components=1 membuang prefix "root.aarch64/" supaya isi
+          # rootfs langsung jadi /archroot/{etc,usr,var,...}.
+          sudo bsdtar --zstd -xpf bootstrap.tar.zst \
+            --strip-components=1 -C "$ROOT"
 
           # resolv.conf rootfs bisa berupa symlink ke systemd-resolved yang tidak
           # ada di chroot — pakai --remove-destination supaya DNS tetap jalan.
-          sudo rm -f /alarm/etc/resolv.conf
-          sudo cp --remove-destination /etc/resolv.conf /alarm/etc/resolv.conf
+          sudo rm -f "$ROOT/etc/resolv.conf"
+          sudo cp --remove-destination /etc/resolv.conf "$ROOT/etc/resolv.conf"
 
           # /proc /sys /dev dibutuhkan pacman-key dan makepkg
           for m in proc sys dev; do
-            sudo mount --bind "/$m" "/alarm/$m"
+            sudo mount --bind "/$m" "$ROOT/$m"
           done
 
-          sudo chroot /alarm pacman-key --init
-          sudo chroot /alarm pacman-key --populate archlinuxarm
-          sudo chroot /alarm pacman -Syu --noconfirm \
+          # Keyring bootstrap sudah `archlinux` (bukan archlinuxarm) — konsisten
+          # dengan pacman.conf di dalamnya yang sudah nunjuk drzee.
+          sudo chroot "$ROOT" pacman-key --init
+          sudo chroot "$ROOT" pacman-key --populate archlinux
+          sudo chroot "$ROOT" pacman -Syu --noconfirm \
             base-devel git sudo pacman-contrib
 
       - name: Buat user build (makepkg menolak jalan sebagai root)
         run: |
           set -euo pipefail
-          sudo chroot /alarm useradd -m -s /bin/bash builder
+          sudo chroot "$ROOT" useradd -m -s /bin/bash builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' \
-            | sudo tee /alarm/etc/sudoers.d/builder >/dev/null
-          sudo chmod 440 /alarm/etc/sudoers.d/builder
+            | sudo tee "$ROOT/etc/sudoers.d/builder" >/dev/null
+          sudo chmod 440 "$ROOT/etc/sudoers.d/builder"
 
       - name: Ambil PKGBUILD dari AUR
         env:
@@ -97,16 +114,16 @@ jobs:
           PACKAGES: ${{ inputs.packages }}
         run: |
           set -euo pipefail
-          sudo mkdir -p /alarm/home/builder/pkgs
-          sudo cp -r pkgs/. /alarm/home/builder/pkgs/
-          sudo chroot /alarm chown -R builder:builder /home/builder
+          sudo mkdir -p "$ROOT/home/builder/pkgs"
+          sudo cp -r pkgs/. "$ROOT/home/builder/pkgs/"
+          sudo chroot "$ROOT" chown -R builder:builder /home/builder
 
           for p in $PACKAGES; do
             echo "==> Building $p"
             # -A : PKGBUILD calamares hanya mencantumkan i686/x86_64, tapi
             #      .PKGINFO tetap ditulis dengan CARCH (aarch64) — sudah diverifikasi.
             # -s : pasang dependensi sendiri lewat sudo (sudah NOPASSWD di atas)
-            sudo chroot /alarm sudo -u builder -H bash -c \
+            sudo chroot "$ROOT" sudo -u builder -H bash -c \
               "cd /home/builder/pkgs/$p && makepkg -A -s --noconfirm --cleanbuild --clean"
           done
 
@@ -114,7 +131,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          sudo cp /alarm/home/builder/pkgs/*/*.pkg.tar.* out/
+          sudo cp "$ROOT"/home/builder/pkgs/*/*.pkg.tar.* out/
           sudo chown "$(id -u):$(id -g)" out/*
           ls -lh out/
 
@@ -124,9 +141,9 @@ jobs:
           cp out/*.pkg.tar.* aarch64/
 
           # repo-add harus jalan di dalam chroot (repo-add hanya ada di Arch)
-          sudo mkdir -p /alarm/repo
-          sudo mount --bind "$GITHUB_WORKSPACE/aarch64" /alarm/repo
-          sudo chroot /alarm bash -c \
+          sudo mkdir -p "$ROOT/repo"
+          sudo mount --bind "$GITHUB_WORKSPACE/aarch64" "$ROOT/repo"
+          sudo chroot "$ROOT" bash -c \
             'repo-add /repo/koppie.db.tar.gz /repo/*.pkg.tar.zst'
 
           # repo-add SELALU membuat koppie.db/koppie.files sebagai symlink, dan
@@ -165,8 +182,9 @@ jobs:
       - name: Lepas mount chroot
         if: always()
         run: |
+          set -euo pipefail
           for m in repo dev sys proc; do
-            if mountpoint -q "/alarm/$m"; then
-              sudo umount -l "/alarm/$m"
+            if mountpoint -q "$ROOT/$m"; then
+              sudo umount -l "$ROOT/$m"
             fi
           done

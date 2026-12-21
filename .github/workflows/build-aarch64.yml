@@ -80,12 +80,30 @@ jobs:
             sudo mount --bind "/$m" "$ROOT/$m"
           done
 
+          # Matikan CheckSpace di dalam chroot.
+          # Kenapa: pacman cek disk lewat statvfs() ke cachedir. Di chroot statvfs
+          # ini bisa gagal, dan kalau gagal pacman BUKAN melanjutkan — dia
+          # langsung nyimpulin "not enough free disk space" dan membatalkan
+          # transaksi. Run 50743305656 gagal persis di sini, padahal rootfs
+          # cuma 717 MB dan runner sisa ~14 GB.
+          sudo sed -i 's/^CheckSpace/#CheckSpace/' "$ROOT/etc/pacman.conf"
+          grep -n 'CheckSpace' "$ROOT/etc/pacman.conf"
+
           # Keyring bootstrap sudah `archlinux` (bukan archlinuxarm) — konsisten
           # dengan pacman.conf di dalamnya yang sudah nunjuk drzee.
           sudo chroot "$ROOT" pacman-key --init
           sudo chroot "$ROOT" pacman-key --populate archlinux
-          sudo chroot "$ROOT" pacman -Syu --noconfirm \
+
+          # TANPA -Syu: bootstrap (2026-12-15) cukup baru, dan full upgrade
+          # menarik 53 paket / +1343 MB — pemborosan space & waktu di runner.
+          # --needed + --noconfirm cukup buat toolchain build-nya.
+          sudo chroot "$ROOT" pacman -S --needed --noconfirm \
             base-devel git sudo pacman-contrib
+
+          # Buang cache unduhan: 472 MB yang tidak dipakai lagi, dan menjaga
+          # sisa space lega buat build calamares (Qt + KPMcore itu besar).
+          sudo chroot "$ROOT" pacman -Scc --noconfirm
+          df -h /
 
       - name: Buat user build (makepkg menolak jalan sebagai root)
         run: |
@@ -134,6 +152,9 @@ jobs:
           sudo cp "$ROOT"/home/builder/pkgs/*/*.pkg.tar.* out/
           sudo chown "$(id -u):$(id -g)" out/*
           ls -lh out/
+
+          echo "=== disk setelah build ==="
+          df -h / /archroot 2>/dev/null || df -h
 
       - name: Masukkan ke aarch64/ dan regen index repo
         run: |

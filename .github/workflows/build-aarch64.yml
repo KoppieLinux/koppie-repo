@@ -94,6 +94,23 @@ jobs:
           sudo chroot "$ROOT" pacman-key --init
           sudo chroot "$ROOT" pacman-key --populate archlinux
 
+          # TAMBAHAN WAJIB: key signer repo Arch Linux Ports.
+          # Paket di drzee.net ditandatangani key "np <key@drzee.net>", BUKAN
+          # key Arch. Keyring bootstrap hanya berisi archlinux-keyring, jadi
+          # tanpa langkah ini semua paket gagal dengan:
+          #     error: git: signature from "np <key@drzee.net>" is unknown trust
+          #     error: failed to commit transaction (invalid or corrupted
+          #            package (PGP signature))
+          # Fingerprint: 9B2C 213B 2188 3BB6 5CE2  FB90 0CF2 5682 E6BA 0751
+          curl -fsSL "https://arch-linux-repo.drzee.net/arch/extra/os/aarch64/public.key" \
+            -o /tmp/drzee.key
+          gpg --show-keys --with-fingerprint /tmp/drzee.key | grep -E '^\s+[0-9A-F]{4}'
+          sudo cp /tmp/drzee.key "$ROOT/tmp/drzee.key"
+          sudo chroot "$ROOT" pacman-key --add /tmp/drzee.key
+          sudo chroot "$ROOT" pacman-key --lsign-key \
+            9B2C213B21883BB65CE2FB900CF25682E6BA0751
+          sudo rm -f "$ROOT/tmp/drzee.key"
+
           # -Sy (bukan -Syu): -y WAJIB supaya database forge/core/extra diunduh
           # dulu, tanpa itu "target not found: base-devel". Tapi TANPA -u —
           # full upgrade menarik 53 paket / +1343 MB yang tidak kita butuhkan.

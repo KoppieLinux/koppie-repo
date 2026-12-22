@@ -1,0 +1,17 @@
+# Maintainer: Koppie Linux <koppielinux@gmail.com>
+pkgname=koppie-archiso-hookfix
+pkgver=1.0.0
+pkgrel=4
+pkgdesc='Patch archiso hook: stash vmlinuz to RAM on copytoram (offline install without USB)'
+arch=('any')
+url='https://github.com/KoppieLinux/koppie-repo'
+license=('GPL-3.0-or-later')
+depends=('bash' 'sed' 'mkinitcpio-archiso')
+install=koppie-archiso-hookfix.install
+source=()
+sha256sums=()
+
+package() {
+    # Marker: bukti paket terpasang (dipakai customize_airootfs.sh utk cek).
+    install -Dm644 /dev/null "${pkgdir}/usr/share/koppie/archiso-hookfix-applied"
+}

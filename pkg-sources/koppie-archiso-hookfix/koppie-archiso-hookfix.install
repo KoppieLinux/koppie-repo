@@ -1,0 +1,57 @@
+post_install() {
+    # Patch hook archiso: stash vmlinuz ke RAM saat copytoram.
+    # Jalan di sini (mid-transaction) -> SEBELUM hook mkinitcpio kernel
+    # (end-transaction) -> initramfs ISO ikut ke-patch.
+    #
+    # v3: path kernel ARCH-AGNOSTIC.
+    #   v2 hardcode "vmlinuz-linux-lts" -> di aarch64 nama kernelnya
+    #   "vmlinuz-linux" (linux-lts tidak ada di Arch Linux Ports), jadi
+    #   `if [ -e ]` selalu false dan stash mati -> Calamares gagal cari
+    #   vmlinuz di /run/archiso/copytoram pas install tanpa USB.
+    #   v3 pakai glob "vmlinuz-linux*" -> jalan di x86_64 DAN aarch64.
+    #
+    # Idempoten pakai RANGE MARKER, bukan delete-per-baris: baris "done"
+    # dari blok lama tidak match pola apapun dan bakal ninggalin
+    # "done" yatim -> sintaks hook rusak di run kedua.
+    local hook=/usr/lib/initcpio/hooks/archiso
+    [ -f "$hook" ] || return 0
+
+    # 1) Buang blok v3 lama (range ber-marker).
+    if grep -q '# >>> koppie-stash-kernel' "$hook"; then
+        sed -i '/# >>> koppie-stash-kernel/,/# <<< koppie-stash-kernel/d' "$hook"
+    fi
+    # 2) Buang sisa v1/v2 (path salah / lama). Aman: "_koppie_kimg" dan
+    #    "Koppie-stash-kernel" hanya muncul di blok buatan paket ini.
+    sed -i '/Koppie-stash-kernel/d; /_koppie_kimg/d' "$hook"
+
+    # 3) Sisipkan blok v3 setelah anchor.
+    if ! grep -q 'koppie-stash-kernel-v3' "$hook"; then
+        local tmp
+        tmp="$(mktemp)"
+        cat >"$tmp" <<'EOF'
+        # >>> koppie-stash-kernel-v3 (arch-agnostic: glob vmlinuz-linux*)
+        for _koppie_kimg in /run/archiso/bootmnt/${archisobasedir}/boot/${arch}/vmlinuz-linux*; do
+            [ -e "${_koppie_kimg}" ] || continue
+            cp -- "${_koppie_kimg}" /run/archiso/copytoram/ 2>/dev/null || true
+        done
+        # <<< koppie-stash-kernel-v3
+EOF
+        sed -i -e '/^        msg "done\."$/r '"$tmp" "$hook"
+        rm -f "$tmp"
+    fi
+
+    # 4) Guard keras: hook HARUS tetap valid setelah patch.
+    if ! grep -q 'koppie-stash-kernel-v3' "$hook"; then
+        echo "WARNING: koppie-archiso-hookfix: anchor tidak ketemu, patch GAGAL" >&2
+        return 0
+    fi
+    if ! bash -n "$hook" 2>/dev/null; then
+        echo "ERROR: koppie-archiso-hookfix: hook rusak setelah patch!" >&2
+        bash -n "$hook" || true
+        return 1
+    fi
+}
+
+post_upgrade() {
+    post_install
+}
